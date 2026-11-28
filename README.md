@@ -1,5 +1,89 @@
 # Challenge: Centro de control de misiones
 
+> **Entrega del equipo** — rama `equipo/mision`. El contenido original del reto sigue más abajo, a partir de [Proyecto base](#proyecto-base).
+
+## Equipo y reparto
+
+| Integrante | Parte | Archivos |
+|---|---|---|
+| **Devia-07** | Regla de capacidad y pruebas (secciones 2 y 3) | `EvaluadorMision.java`, `EvaluadorMisionTest.java` |
+| **Kesrigo01** | GitHub Actions y Dockerfile (secciones 4 y 5) | `.github/workflows/ci.yml`, `Dockerfile` |
+| **Slylem0** | API NASA (sección 6), observabilidad (extensión) y este README | `ServicioMisiones.java`, `Metricas.java`, `RegistroJson.java`, `SaludCheck.java`, `observabilidad/`, `k8s/` |
+
+## Cómo ejecutarlo
+
+Requisitos: Java 21 (o superior), Git, Docker e internet para la primera descarga de Gradle y para la consulta real a NASA.
+
+```bash
+chmod +x gradlew
+./gradlew clean test                     # pruebas; reporte en build/reports/tests/test/index.html
+./gradlew classes
+java -cp build/classes/java/main CentroControl Aurora 1000 400 600   # APROBADA
+java -cp build/classes/java/main CentroControl Aurora 1000 400 601   # RECHAZADA
+java -cp build/classes/java/main CentroControl Aurora 1000 -1        # Datos inválidos
+java -cp build/classes/java/main CentroControl --galeria             # consulta real a NASA
+java -cp build/classes/java/main CentroControl --servicio            # servicio HTTP observable en :8080
+```
+
+En Windows usen `gradlew.bat` en lugar de `./gradlew`.
+
+## Ficha de evidencias
+
+| Caso | Entrada | Esperado | Observado | Evidencia |
+|---|---|---|---|---|
+| Carga exacta | `Aurora 1000 400 600` | `APROBADA` | `APROBADA` | Consola, 2026-11-28 |
+| Sobrepeso de 1 kg | `Aurora 1000 400 601` | `RECHAZADA` | `RECHAZADA: capacidad superada` | Consola, 2026-11-28 |
+| Peso negativo | `Aurora 1000 -1` | Mensaje de datos inválidos | `Datos inválidos: Los pesos de la carga no pueden ser negativos (recibido: -1 kg).` (código de salida 2) | Consola, 2026-11-28 |
+| Pruebas automatizadas | `./gradlew clean test` | Todo en verde | 16 pruebas, 0 fallos | `build/reports/tests/test/index.html` |
+| GitHub Actions | `push` / `pull_request` | Workflow verde y reporte como artefacto | _Pendiente: Kesrigo01_ | Pestaña Actions del repositorio |
+| Docker | `docker run --rm centro-misiones:1.0 Aurora 1000 400 600` | `APROBADA` / `RECHAZADA` | _Pendiente: Kesrigo01_ | Consola |
+| API NASA real | `CentroControl --galeria` | JSON con resultados | JSON con 3 elementos de 5940 coincidencias, en 2,6 s | Ver [API NASA](#api-nasa-lo-que-observamos) |
+| API NASA sin red | `unshare -rn java … --galeria` | Mensaje de error, sin falso éxito | `No se pudo consultar la galería NASA.` (código de salida 3) | Consola, 2026-11-28 |
+| Galería simulada | `GaleriaNasaTest` | El cliente devuelve el cuerpo del servidor local | Prueba en verde | Reporte de pruebas |
+
+## API NASA: lo que observamos
+
+**Qué hace `GaleriaNasa`** (`src/main/java/GaleriaNasa.java`):
+
+| Aspecto | Valor en el código |
+|---|---|
+| Dirección | `https://images-api.nasa.gov/search?q=apollo&media_type=image&page_size=3` |
+| Método HTTP | `GET`, porque solo pedimos información |
+| Tiempo para conectarse | 5 s (`connectTimeout` del `HttpClient`) |
+| Tiempo para toda la solicitud | 8 s (`timeout` de la `HttpRequest`) |
+| Código de respuesta | Solo se acepta `200`; cualquier otro lanza `IOException("Galería no disponible")` |
+
+**Consulta real** (2026-11-28 16:57 UTC, 2,6 s): la API reportó `total_hits: 5940` y devolvió 3 elementos en `collection.items`:
+
+| `nasa_id` | `title` | `date_created` |
+|---|---|---|
+| `APOLLO 50th_FULL COLOR_300DPI` | APOLLO 50th_FULL COLOR_300DPI | 2018-06-18 |
+| `PIA24439` | Apollo Footprint | 2021-04-21 |
+| `s69-35505` | APOLLO X - CREW | 1969-06-03 |
+
+Cada elemento trae en `links` una vista previa (`rel: "preview"`), por ejemplo `https://images-assets.nasa.gov/image/PIA24439/PIA24439~thumb.jpg`. Son enlaces: la imagen se descarga aparte. Los resultados cambian con el tiempo; esta tabla es lo que vimos ese día.
+
+**¿Qué pasa si la API no responde?** Lo probamos quitándole la red al proceso con `unshare -rn`. `HttpClient` lanza `IOException`, `CentroControl` la captura, imprime `No se pudo consultar la galería NASA.` y termina con código 3. No imprime ningún JSON, así que no hay un falso éxito. Si la API tarda más de 8 s, pasa lo mismo por el `timeout`.
+
+**¿Por qué la prueba usa un servidor local?** `GaleriaNasaTest` levanta un `HttpServer` en `127.0.0.1` con un puerto libre y devuelve un JSON conocido. Así la prueba es repetible y no depende de internet ni de que la NASA esté arriba, que es justo lo que necesita el CI. Lo que comprueba es que *nuestro cliente* maneja bien una respuesta 200; **no demuestra** que la API real esté disponible. Esa es la diferencia entre la evidencia de la consulta real y la de la prueba simulada.
+
+## Observabilidad (extensión)
+
+`CentroControl --servicio` expone:
+
+- `/health`: estado del servicio y tiempo encendido. Lo usan el `HEALTHCHECK` de Docker (`SaludCheck`) y las probes de Kubernetes.
+- `/evaluar?nombre=Aurora&capacidad=1000&cargas=400,600`: la misma regla, por HTTP.
+- `/metrics`: métricas en formato Prometheus (decisiones por resultado, latencia, ocupación, JVM).
+- Logs JSON por cada decisión, sin datos personales.
+
+Hay dos formas de levantar el stack completo con Prometheus, Grafana, alertas y demo de caos:
+
+- **Docker Compose**: `observabilidad/`. Ver `observabilidad/README.md`.
+- **Kubernetes (kind)**: `k8s/`, con 3 réplicas, Loki, Tempo y escenas de caos. Ver `k8s/README.md`.
+
+---
+
+## Proyecto base
 Proyecto base en Java 21 para el challenge de Desarrollo de Software II. Lean [CHALLENGE.md](CHALLENGE.md) antes de comenzar.
 
 El proyecto contiene `Mision`, una consola `CentroControl`, `EvaluadorMision`, un cliente HTTP `GaleriaNasa` y dos pruebas iniciales. La regla de capacidad **está pendiente**: al intentar evaluar una misión, el programa informa que deben implementarla. No hay Dockerfile ni workflow; son parte del reto. Observabilidad es opcional.
