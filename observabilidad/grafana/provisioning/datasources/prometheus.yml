@@ -1,0 +1,12 @@
+# Grafana crea esta fuente de datos al arrancar; no hay que configurarla a mano.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 5s        # igual al scrape_interval de Prometheus

@@ -1,0 +1,11 @@
+# Carga automáticamente todos los JSON de /var/lib/grafana/dashboards.
+apiVersion: 1
+providers:
+  - name: centro-control
+    folder: Centro de control
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
