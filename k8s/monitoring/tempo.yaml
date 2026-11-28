@@ -1,0 +1,33 @@
+# Tempo monolítico: recibe trazas por OTLP (puertos 4317 gRPC / 4318 HTTP)
+# y las guarda en el disco local del pod, durante 6 horas.
+tempo:
+  retention: 6h
+  reportingEnabled: false
+  resources:
+    requests: {cpu: 20m, memory: 96Mi}
+    limits: {memory: 512Mi}   # con 256Mi lo mataba el OOM durante la ráfaga
+  # Que Tempo se proteja solo en la ráfaga (~1000 req/s) en vez de morir por falta de memoria:
+  # GOMEMLIMIT: el recolector de basura de Go se vuelve agresivo cerca de 400 MiB.
+  extraEnv:
+    - {name: GOMEMLIMIT, value: 400MiB}
+  # Ingester: suelta a disco las trazas terminadas rápido (no las acumula en RAM).
+  ingester:
+    trace_idle_period: 5s
+    flush_check_period: 5s
+    max_block_duration: 2m
+    max_block_bytes: 20000000
+  # Límite de ingesta: si llegan más de ~2 MB/s de spans, Tempo rechaza el exceso
+  # (se pierden algunas trazas de la ráfaga, pero el servicio de trazas sigue vivo).
+  overrides:
+    defaults:
+      ingestion:
+        rate_limit_bytes: 2000000
+        burst_size_bytes: 4000000
+        max_traces_per_user: 5000
+  # Receptores: dejamos los del chart (OTLP en 4317/4318, que es el que usa nuestro
+  # agente). No se pueden quitar los de Jaeger: las plantillas del chart los necesitan.
+persistence: {enabled: false}
+# En el control-plane: drenar un worker no debe borrar las trazas guardadas.
+nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+tolerations:
+  - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}

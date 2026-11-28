@@ -1,0 +1,25 @@
+# HorizontalPodAutoscaler: si la CPU promedio pasa del 60 % del request,
+# agrega réplicas (hasta 5). Necesita metrics-server para leer la CPU.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: centro-misiones
+  namespace: mision
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: centro-misiones}
+  minReplicas: 3
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 60}
+  behavior:
+    scaleUp:
+      # 30 s: ignora el pico de CPU de unos segundos que tiene la JVM (+ agente OTel)
+      # al arrancar; si no, cada reinicio haría escalar a 5 sin carga real.
+      stabilizationWindowSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 60   # en la demo queremos verlo volver a 3 pronto
+      policies:
+        - {type: Pods, value: 1, periodSeconds: 30}

@@ -1,0 +1,103 @@
+# Deployment: "quiero 3 copias de este pod, siempre". Si una muere, crea otra.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: centro-misiones
+  namespace: mision
+  labels: {app: centro-misiones}
+spec:
+  replicas: 3
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app: centro-misiones}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}   # al actualizar, nunca baja de 3 listas
+  template:
+    metadata:
+      labels: {app: centro-misiones}
+    spec:
+      # Repartir las réplicas entre nodos: la diferencia entre el nodo con más y el
+      # nodo con menos copias puede ser como máximo 1 (con 3 réplicas: 2 + 1).
+      # nodeTaintsPolicy: Honor -> no cuenta al control-plane ni a un nodo drenado.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels: {app: centro-misiones}
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: centro-misiones
+          image: centro-misiones:k8s
+          imagePullPolicy: IfNotPresent   # la imagen la cargamos con "kind load", no hay registro
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - {name: PUERTO, value: "8080"}
+            # Escena "enfermar" del caos: si este archivo existe, /health responde 503 DOWN.
+            # Vive en la capa escribible del contenedor, así que al reiniciarse desaparece.
+            - {name: ARCHIVO_ENFERMO, value: /tmp/enfermo}
+            # Datos del pod que le pasamos al agente OTel para etiquetar cada traza.
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            # --- Trazas con OpenTelemetry ---
+            # JAVA_TOOL_OPTIONS lo lee la JVM al arrancar: aquí enganchamos el agente
+            # y limitamos la memoria (JVM pequeña para que quepa todo en el portátil).
+            - name: JAVA_TOOL_OPTIONS
+              value: >-
+                -javaagent:/app/otel/opentelemetry-javaagent.jar
+                -XX:MaxRAMPercentage=45 -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+                -XX:ReservedCodeCacheSize=32m -Xss512k
+            - {name: OTEL_SERVICE_NAME, value: centro-misiones}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://tempo.monitoring.svc:4318"}
+            - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf}
+            - {name: OTEL_TRACES_EXPORTER, value: otlp}
+            # Muestreo: guardamos 1 de cada 10 peticiones. En la ráfaga (~1000 req/s) guardar
+            # todas haría reventar a Tempo; con el tráfico normal igual sobran trazas para mirar.
+            # "parentbased": si la petición ya traía una traza, se respeta esa decisión.
+            - {name: OTEL_TRACES_SAMPLER, value: parentbased_traceidratio}
+            - {name: OTEL_TRACES_SAMPLER_ARG, value: "0.1"}
+            - {name: OTEL_METRICS_EXPORTER, value: none}   # las métricas ya las da /metrics
+            - {name: OTEL_LOGS_EXPORTER, value: none}      # los logs los recoge Alloy
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.namespace.name=mision,k8s.pod.name=$(POD_NAME),k8s.node.name=$(NODE_NAME)"
+          # Recursos: "requests" es lo que el scheduler reserva; "limits", el techo.
+          # El HPA calcula el % de CPU sobre el request (100m = 0,1 núcleo).
+          resources:
+            requests: {cpu: 100m, memory: 160Mi}
+            limits: {cpu: "1", memory: 320Mi}   # 1 núcleo: con 500m la JVM se "estrangulaba" al arrancar
+          # startupProbe: da hasta 60 s para arrancar (la JVM + agente tardan unos segundos)
+          # antes de que empiecen a contar las otras dos.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 30
+          # readinessProbe: ¿le mando tráfico? Si falla, el Service lo saca del reparto.
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 3
+            failureThreshold: 1
+          # livenessProbe: ¿sigue vivo? Si falla 3 veces seguidas (~15 s), lo reinicia.
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 3
+            timeoutSeconds: 2
+          # Al borrar un pod, Kubernetes avisa al Service y al contenedor AL MISMO TIEMPO.
+          # Esperar 3 s antes de apagar la JVM da tiempo a que el Service deje de mandarle
+          # peticiones: así un rollout o un drain no corta ninguna.
+          lifecycle:
+            preStop:
+              exec: {command: ["sleep", "3"]}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}

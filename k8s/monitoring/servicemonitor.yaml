@@ -1,0 +1,22 @@
+# ServiceMonitor: le dice a Prometheus "visita /metrics de cada pod detrás del
+# Service centro-misiones cada 15 s". Es el equivalente a scrape_configs en prometheus.yml,
+# pero Prometheus descubre solo los pods nuevos (por ejemplo, cuando el HPA agrega réplicas).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: centro-misiones
+  namespace: mision
+  labels: {app: centro-misiones}
+spec:
+  selector:
+    matchLabels: {app: centro-misiones}
+  namespaceSelector:
+    matchNames: [mision]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      relabelings:
+        # Agregamos el nodo donde corre cada pod: útil para ver el reparto.
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node

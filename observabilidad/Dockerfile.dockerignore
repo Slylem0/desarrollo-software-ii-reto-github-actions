@@ -1,0 +1,11 @@
+# Docker (BuildKit) usa este archivo porque se llama <Dockerfile>.dockerignore y
+# está junto al Dockerfile; tiene prioridad sobre un .dockerignore en la raíz.
+# Rutas relativas al contexto (la raíz del repo). Solo enviamos lo que el build usa.
+*
+!gradlew
+!settings.gradle.kts
+!build.gradle.kts
+!gradle/
+!src/
+**/build/
+**/.gradle/

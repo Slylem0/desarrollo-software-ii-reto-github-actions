@@ -1,0 +1,120 @@
+# =============================================================================
+# Stack de observabilidad del Centro de control de misiones.
+#
+#   docker compose -f observabilidad/docker-compose.yml up -d --build
+#   docker compose -f observabilidad/docker-compose.yml down -v
+#
+# Puertos del host configurables (valores por defecto entre llaves):
+#   PUERTO_SERVICIO {8080}  PUERTO_PROMETHEUS {9090}  PUERTO_GRAFANA {3000}  PUERTO_CADVISOR {8081}
+# Ejemplo: PUERTO_GRAFANA=3001 docker compose -f observabilidad/docker-compose.yml up -d
+# =============================================================================
+name: centro-control
+
+services:
+  # --- La aplicación que observamos --------------------------------------------
+  centro-misiones:
+    build:
+      context: ..                         # raíz del repo (el Dockerfile copia src/, gradlew…)
+      dockerfile: observabilidad/Dockerfile
+    image: centro-misiones:local
+    container_name: centro-misiones
+    environment:
+      PUERTO: "8080"
+    ports:
+      - "${PUERTO_SERVICIO:-8080}:8080"
+    # Mismo chequeo que el HEALTHCHECK del Dockerfile; lo repetimos aquí para que
+    # se vea en un solo archivo y para poder ajustar los tiempos en la demo.
+    healthcheck:
+      test: ["CMD", "java", "-cp", "/app/classes", "SaludCheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    # Límite de memoria: así "memoria del contenedor" tiene un techo con sentido
+    # y la alerta MemoriaContenedorAlta se puede comparar contra él.
+    mem_limit: 512m
+
+  # --- Genera misiones sin parar para que el dashboard tenga vida -------------
+  generador-trafico:
+    image: curlimages/curl:8.15.0
+    container_name: generador-trafico
+    depends_on:
+      centro-misiones:
+        condition: service_healthy      # no dispara hasta que el servicio está sano
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/generador.sh"]
+    environment:
+      OBJETIVO: "http://centro-misiones:8080"
+      PAUSA_SEGUNDOS: "0.5"
+    volumes:
+      - ./generador.sh:/generador.sh:ro
+
+  # --- Prometheus: recoge métricas cada 5 s y evalúa alertas ------------------
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle          # permite recargar la config con POST /-/reload
+    ports:
+      - "${PUERTO_PROMETHEUS:-9090}:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alertas.yml:/etc/prometheus/alertas.yml:ro
+      - prometheus-datos:/prometheus
+    restart: unless-stopped
+
+  # --- cAdvisor: CPU, memoria, red y reinicios de CADA contenedor -------------
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.57.0
+    container_name: cadvisor
+    privileged: true                    # necesita leer los cgroups del host
+    devices:
+      - /dev/kmsg
+    command:
+      - --docker_only=true              # solo contenedores Docker, no todo el host
+      - --housekeeping_interval=5s
+      - --store_container_labels=false  # no exportar todas las etiquetas…
+      - --whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project
+      - --disable_metrics=percpu,sched,tcp,udp,disk,diskIO,hugetlb,referenced_memory,cpu_topology,resctrl,process
+    ports:
+      - "${PUERTO_CADVISOR:-8081}:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    restart: unless-stopped
+
+  # --- Grafana: el tablero que se proyecta en la presentación -----------------
+  grafana:
+    image: grafana/grafana:12.1.1
+    container_name: grafana
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      # Entrar sin login como Viewer (solo mirar). Para editar: admin / admin.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/centro-control.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "${PUERTO_GRAFANA:-3000}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-datos:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  prometheus-datos:
+  grafana-datos:

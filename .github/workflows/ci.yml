@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Dar permiso de ejecución a Gradle
+        run: chmod +x gradlew
+
+      - name: Ejecutar pruebas
+        run: ./gradlew clean test
+
+      # always() sube el reporte aunque las pruebas fallen.
+      # if-no-files-found: warn evita suponer que el reporte existe: si no se generó, queda un aviso.
+      - name: Publicar reporte de pruebas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-pruebas
+          path: build/reports/tests/test/
+          if-no-files-found: warn

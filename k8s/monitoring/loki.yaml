@@ -1,0 +1,51 @@
+# Loki en modo SingleBinary (un solo proceso hace todo), guardando en el
+# sistema de archivos del pod (sin disco persistente: al borrar el pod se pierden los logs).
+deploymentMode: SingleBinary
+loki:
+  auth_enabled: false            # un solo "inquilino", sin autenticación
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index: {prefix: loki_index_, period: 24h}
+  limits_config:
+    retention_period: 24h
+    allow_structured_metadata: true
+    volume_enabled: true
+  pattern_ingester: {enabled: false}
+
+singleBinary:
+  replicas: 1
+  # En el control-plane: drenar un worker no debe borrar los logs guardados.
+  nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+  tolerations:
+    - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+  persistence: {enabled: false}
+  # Sin persistencia el chart no monta nada en /var/loki y el disco del contenedor es
+  # de solo lectura: le damos un emptyDir (dura lo que dure el pod).
+  extraVolumes:
+    - name: datos
+      emptyDir: {sizeLimit: 1Gi}
+  extraVolumeMounts:
+    - name: datos
+      mountPath: /var/loki
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 384Mi}
+
+# Todo lo que no usamos, apagado (ahorra RAM).
+gateway: {enabled: false}
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+lokiCanary: {enabled: false}
+test: {enabled: false}
+minio: {enabled: false}
+read: {replicas: 0}
+write: {replicas: 0}
+backend: {replicas: 0}

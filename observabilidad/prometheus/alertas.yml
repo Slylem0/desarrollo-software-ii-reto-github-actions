@@ -1,0 +1,66 @@
+# Reglas de alerta. Cada una es una consulta PromQL: si devuelve algo durante
+# todo el tiempo `for:`, la alerta pasa de "pending" (amarilla) a "firing" (roja).
+# Los `for:` son cortos a propósito para que se vean en una demo en vivo.
+groups:
+  - name: centro-misiones
+    rules:
+      - alert: ServicioCaido
+        expr: up{job="centro-misiones"} == 0
+        for: 15s
+        labels:
+          severidad: critica
+        annotations:
+          resumen: "El servicio centro-misiones no responde"
+          descripcion: "Prometheus no puede leer /metrics de {{ $labels.instance }} desde hace más de 15 s."
+
+      - alert: TasaInvalidasAlta
+        # Fracción de misiones inválidas en el último minuto (> 30 %).
+        expr: |
+          sum(rate(misiones_evaluadas_total{resultado="invalida"}[1m]))
+            / clamp_min(sum(rate(misiones_evaluadas_total[1m])), 0.001)
+          > 0.30
+        for: 20s
+        labels:
+          severidad: advertencia
+        annotations:
+          resumen: "Muchas misiones inválidas"
+          descripcion: "El {{ $value | humanizePercentage }} de las misiones del último minuto es inválido."
+
+      - alert: LatenciaP95Alta
+        # El 95 % de las evaluaciones debería tardar menos de 50 ms.
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(mision_evaluacion_segundos_bucket[1m]))
+          ) > 0.05
+        for: 30s
+        labels:
+          severidad: advertencia
+        annotations:
+          resumen: "Latencia p95 de evaluación alta"
+          descripcion: "p95 = {{ $value | humanizeDuration }} (umbral 50 ms)."
+
+  - name: contenedores
+    rules:
+      - alert: MemoriaContenedorAlta
+        # Memoria en uso > 80 % del límite (solo contenedores con límite).
+        expr: |
+          container_memory_working_set_bytes{container_label_com_docker_compose_project="centro-control"}
+            / (container_spec_memory_limit_bytes{container_label_com_docker_compose_project="centro-control"} > 0)
+          > 0.80
+        for: 30s
+        labels:
+          severidad: advertencia
+        annotations:
+          resumen: "Contenedor {{ $labels.name }} cerca de su límite de memoria"
+          descripcion: "Usa el {{ $value | humanizePercentage }} de su límite."
+
+      - alert: ContenedorReiniciado
+        # La hora de arranque cambia cada vez que Docker reinicia el contenedor.
+        expr: |
+          changes(container_start_time_seconds{container_label_com_docker_compose_project="centro-control"}[5m]) > 0
+        for: 0s
+        labels:
+          severidad: info
+        annotations:
+          resumen: "El contenedor {{ $labels.name }} se reinició"
+          descripcion: "{{ $value }} reinicio(s) en los últimos 5 minutos."

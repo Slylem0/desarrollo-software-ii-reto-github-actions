@@ -15,9 +15,14 @@ public class CentroControl {
             catch (InterruptedException e) { Thread.currentThread().interrupt(); System.err.println("Consulta interrumpida."); System.exit(3); }
             return;
         }
+        // Con --servicio atendemos solicitudes HTTP hasta que se detiene el proceso.
+        if (args.length == 1 && args[0].equals("--servicio")) {
+            ServicioMisiones.iniciar();
+            return;
+        }
         // Para una misión se requieren al menos nombre y capacidad; las cargas son opcionales.
         if (args.length < 2) {
-            System.err.println("Uso: CentroControl NOMBRE CAPACIDAD_KG [PESO_KG ...] | --galeria");
+            System.err.println("Uso: CentroControl NOMBRE CAPACIDAD_KG [PESO_KG ...] | --galeria | --servicio");
             System.exit(2);
         }
         try {

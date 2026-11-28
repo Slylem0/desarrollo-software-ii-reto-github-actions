@@ -1,0 +1,12 @@
+# PodDisruptionBudget: durante un mantenimiento (por ejemplo "kubectl drain"),
+# Kubernetes no puede dejar menos de 2 réplicas disponibles. Desaloja de a una
+# y espera a que la reemplazante esté lista antes de seguir.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: centro-misiones
+  namespace: mision
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: centro-misiones}
