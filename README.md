@@ -131,3 +131,28 @@ docker run --rm tuusuario/centro-misiones:1.0 Aurora 1000 400 600
 `docker pull` descarga la imagen identificada por ese nombre y etiqueta. Si es privada, el receptor necesitará permisos e iniciar sesión. Como alternativa, pueden compartir el código y el Dockerfile para que su compañero construya su propia imagen con `docker build`; en ese caso comparte el proyecto y la receta de construcción.
 
 La imagen conserva lo que se incluyó al construirla, pero no garantiza por sí sola que todos los servicios externos estén disponibles. Por ejemplo, consultar la galería de NASA seguirá requiriendo conexión y que la API responda. Anoten el comando y los argumentos usados para que otra persona pueda repetir la comprobación.
+
+## CI y Docker del equipo
+
+### Workflow de GitHub Actions
+
+`.github/workflows/ci.yml` se ejecuta en cada `push` y `pull_request`. Instala Java 21, ejecuta `./gradlew clean test` y publica `build/reports/tests/test/` como artefacto `reporte-pruebas`. El paso de publicación usa `if: always()`, por lo que el reporte se sube aunque las pruebas fallen. Con `if-no-files-found: warn`, si el reporte no se generó queda un aviso en la ejecución en lugar de suponer que existe.
+
+### Imagen Docker
+
+El `Dockerfile` tiene dos etapas:
+
+1. `build` (JDK 21): copia el proyecto, ejecuta `./gradlew clean test classes`. Si una prueba falla, la imagen no se construye.
+2. Final (JRE 21): copia solo las clases compiladas a `/app`. El `ENTRYPOINT` es `java -cp /app CentroControl`, así que lo que se escribe después del nombre de la imagen llega como argumentos al programa.
+
+```bash
+docker build -t centro-misiones:1.0 .
+docker run --rm centro-misiones:1.0 Aurora 1000 400 600
+docker run --rm centro-misiones:1.0 Aurora 1000 400 601
+```
+
+### Imagen y contenedor
+
+- **Imagen**: paquete de solo lectura con el JRE, las clases compiladas y la instrucción de arranque. Se construye una vez y no cambia.
+- **Contenedor**: ejecución en curso o terminada de una imagen. De una misma imagen se pueden lanzar muchos contenedores. `--rm` borra el contenedor al terminar, no la imagen.
+- **Por qué reconstruir**: la imagen guarda una copia de las clases compiladas en el momento del `docker build`. Si cambia el código, el contenedor sigue ejecutando la copia antigua hasta ejecutar `docker build` otra vez.
