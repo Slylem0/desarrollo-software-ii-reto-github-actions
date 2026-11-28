@@ -18,7 +18,7 @@
 | 5 · Docker | ✅ imagen de 2 etapas | [`Dockerfile`](Dockerfile) |
 | 6 · API NASA | ✅ consulta real y caso sin red | [API NASA](#api-nasa-lo-que-observamos) |
 | 7 · Entrega y ficha | ✅ | [Ficha de evidencias](#ficha-de-evidencias) |
-| Extra · Compartir la imagen | ✅ con `docker save` / `docker load` | [Ficha](#ficha-de-evidencias) |
+| Extra · Compartir la imagen | ✅ `.tar` en [Google Drive](https://drive.google.com/file/d/1Rc-DtlBPl_3Db3mo2JS19Ut8uGQZBrRs/view?usp=sharing) | [Ficha](#ficha-de-evidencias) |
 | Extra · Observabilidad | ✅ Docker Compose + Kubernetes | [Observabilidad](#observabilidad-extensión) |
 
 ## Equipo y reparto
@@ -78,7 +78,14 @@ docker run --rm centro-misiones:1.0 Aurora 1000 400 600   # APROBADA
 docker run --rm centro-misiones:1.0 Aurora 1000 400 601   # RECHAZADA
 ```
 
-Para compartir la imagen sin un registro: `docker save -o centro-misiones.tar centro-misiones:1.0`. Quien la recibe ejecuta `docker load -i centro-misiones.tar`. Lo explica la [Opción A](#opción-a-compartir-un-archivo-sin-publicar-en-un-registro).
+**Imagen ya construida:** [`centro-misiones.tar` en Google Drive](https://drive.google.com/file/d/1Rc-DtlBPl_3Db3mo2JS19Ut8uGQZBrRs/view?usp=sharing) (117 MB, SHA-256 `0435ef98…3902`). Para usarla sin compilar nada, descárgala y ejecuta en la carpeta donde la guardaste:
+
+```bash
+docker load -i centro-misiones.tar
+docker run --rm centro-misiones:1.0 Aurora 1000 400 600   # APROBADA
+```
+
+La generamos con `docker save -o centro-misiones.tar centro-misiones:1.0`, como explica la [Opción A](#opción-a-compartir-un-archivo-sin-publicar-en-un-registro).
 
 ### 3. Servicio observable
 
@@ -140,7 +147,7 @@ Además: `MisionTest` (la lista de cargas se copia), `GaleriaNasaTest` (cliente 
 | Pruebas automatizadas | `./gradlew clean test` | Todo en verde | 17 pruebas, 0 fallos | `build/reports/tests/test/index.html` |
 | GitHub Actions | `push` a `equipo/mision` | Workflow verde y reporte como artefacto | Ejecución [`46172653046`](https://github.com/Slylem0/desarrollo-software-ii-reto-github-actions/actions/runs/46172653046) sobre el commit `f396c32`: todos los pasos en `success` (20 s); artefacto `reporte-pruebas` (16,7 KB) | [Pestaña Actions](https://github.com/Slylem0/desarrollo-software-ii-reto-github-actions/actions/workflows/ci.yml) |
 | Docker | `docker run --rm centro-misiones:1.0 Aurora 1000 400 600` y `… 400 601` | `APROBADA` / `RECHAZADA` | `APROBADA` / `RECHAZADA: capacidad superada`. La imagen corre las pruebas al construirse | Consola, 2026-11-28 |
-| Compartir imagen (opción A) | `docker save -o centro-misiones.tar centro-misiones:1.0`, borrar la imagen y `docker load -i centro-misiones.tar` | La imagen cargada se ejecuta igual | Archivo de 117 MB; volvió con el mismo ID `b4e1a9ab81fa` y respondió `APROBADA`, `RECHAZADA` y datos inválidos | Consola, 2026-11-28 |
+| Compartir imagen (opción A) | `docker save -o centro-misiones.tar centro-misiones:1.0`, borrar la imagen y `docker load -i centro-misiones.tar` | La imagen cargada se ejecuta igual | Archivo de 117 MB; volvió con el mismo ID `b4e1a9ab81fa` y respondió `APROBADA`, `RECHAZADA` y datos inválidos | Consola, 2026-11-28 · [archivo en Drive](https://drive.google.com/file/d/1Rc-DtlBPl_3Db3mo2JS19Ut8uGQZBrRs/view?usp=sharing) |
 | API NASA real | `CentroControl --galeria` | JSON con resultados | JSON con 3 elementos de 5940 coincidencias, en 2,6 s | Ver [API NASA](#api-nasa-lo-que-observamos) |
 | API NASA sin red | `unshare -rn java … --galeria` | Mensaje de error, sin falso éxito | `No se pudo consultar la galería NASA.` (código de salida 3) | Consola, 2026-11-28 |
 | Galería simulada | `GaleriaNasaTest` | El cliente devuelve el cuerpo del servidor local | Prueba en verde | Reporte de pruebas |
