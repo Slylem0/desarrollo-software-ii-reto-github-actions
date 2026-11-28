@@ -1,24 +1,31 @@
 /** Evalúa las reglas de carga de una misión. */
 public class EvaluadorMision {
-    // Devuelve true si la carga cabe en la nave y false si supera la capacidad.
-    // Los datos inválidos generan IllegalArgumentException con un mensaje claro.
+
+
+    // Recibe una misión y deberá devolver true si cabe o false si supera la capacidad.
+    // Los datos inválidos deberán generar IllegalArgumentException: revisen el enunciado.
+
     public boolean puedeDespegar(Mision mision) {
-        // Sin misión no hay nada que evaluar: lo tratamos como dato inválido.
-        if (mision == null) throw new IllegalArgumentException("la misión no puede ser nula");
-        // Una nave sin capacidad positiva no puede llevar nada, ni siquiera una carga vacía.
-        if (mision.capacidadKg() <= 0)
-            throw new IllegalArgumentException("la capacidad debe ser mayor que cero (recibido: "
-                + mision.capacidadKg() + " kg)");
-        // Usamos long: la suma de varios int grandes desbordaría un int y daría un total falso.
-        long totalKg = 0;
-        for (int pesoKg : mision.cargasKg()) {
-            // Un peso negativo no tiene sentido físico y podría "compensar" otras cargas.
-            if (pesoKg < 0)
-                throw new IllegalArgumentException("los pesos no pueden ser negativos (recibido: "
-                    + pesoKg + " kg)");
-            totalKg += pesoKg;
+        if (mision == null) {
+            throw new IllegalArgumentException("La misión no puede ser nula.");
         }
-        // Se acepta si la carga total es menor o igual a la capacidad (el límite exacto cabe).
-        return totalKg <= mision.capacidadKg();
+        int capacidadKg = mision.capacidadKg();
+        if (capacidadKg <= 0) {
+            throw new IllegalArgumentException(
+                "La capacidad de la nave debe ser mayor que cero (recibido: " + capacidadKg + " kg).");
+        }
+
+       
+        long pesoTotalKg = 0L;
+        for (int pesoKg : mision.cargasKg()) {
+            if (pesoKg < 0) {
+                throw new IllegalArgumentException(
+                    "Los pesos de la carga no pueden ser negativos (recibido: " + pesoKg + " kg).");
+            }
+            pesoTotalKg += pesoKg;
+        }
+
+        // Una lista vacía suma 0 kg, por lo que 0 <= capacidadKg resulta true si la capacidad es positiva.
+        return pesoTotalKg <= capacidadKg;
     }
 }

@@ -2,71 +2,77 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Pruebas de la regla de capacidad. Cada prueba indica entrada, esperado y riesgo cubierto. */
 class EvaluadorMisionTest {
     private final EvaluadorMision evaluador = new EvaluadorMision();
 
-    private boolean evaluar(int capacidad, Integer... pesos) {
-        return evaluador.puedeDespegar(new Mision("Prueba", capacidad, List.of(pesos)));
+    @Test
+    void aceptaCargaExactamenteIgualALaCapacidad() {
+        // Entrada: capacidad 1000 kg, cargas [400, 600]. Esperado: true. Riesgo: error off-by-one (< en lugar de <=).
+        var mision = new Mision("Aurora", 1000, List.of(400, 600));
+        assertTrue(evaluador.puedeDespegar(mision));
     }
 
-    // Entrada: 1000 kg con 400 + 600. Esperado: aprobada.
-    // Riesgo: usar < en lugar de <= y rechazar una carga que cabe justo.
-    @Test void apruebaCargaIgualALaCapacidad() {
-        assertTrue(evaluar(1000, 400, 600));
+    @Test
+    void aceptaCargaInferiorALaCapacidad() {
+        // Entrada: capacidad 1000 kg, cargas [400, 500]. Esperado: true. Riesgo: cálculo incorrecto de suma.
+        var mision = new Mision("Aurora", 1000, List.of(400, 500));
+        assertTrue(evaluador.puedeDespegar(mision));
     }
 
-    // Entrada: 1000 kg con 400 + 601. Esperado: rechazada.
-    // Riesgo: dejar despegar una nave con 1 kg de sobrepeso.
-    @Test void rechazaCargaSuperiorAlLimite() {
-        assertFalse(evaluar(1000, 400, 601));
+    @Test
+    void rechazaCargaSuperiorALaCapacidad() {
+        // Entrada: capacidad 1000 kg, cargas [400, 601]. Esperado: false. Riesgo: no rechazar excesos por 1 kg.
+        var mision = new Mision("Aurora", 1000, List.of(400, 601));
+        assertFalse(evaluador.puedeDespegar(mision));
     }
 
-    // Entrada: 1000 kg con 400 + 599. Esperado: aprobada.
-    // Riesgo: rechazar cargas que quedan holgadamente dentro del límite.
-    @Test void apruebaCargaInferiorAlLimite() {
-        assertTrue(evaluar(1000, 400, 599));
+    @Test
+    void aceptaListaVaciaConPesoTotalCeroSiCapacidadEsPositiva() {
+        // Entrada: capacidad 1000 kg, cargas []. Esperado: true (peso total 0 kg).
+        // Riesgo: rechazar erróneamente misiones sin carga o fallar en bucle vacío.
+        var mision = new Mision("Vacia", 1000, List.of());
+        assertTrue(evaluador.puedeDespegar(mision));
     }
 
-    // Entrada: 1000 kg con un peso de -1. Esperado: IllegalArgumentException.
-    // Riesgo: un peso negativo restaría al total y ocultaría un sobrepeso real.
-    @Test void rechazaPesoNegativo() {
-        var error = assertThrows(IllegalArgumentException.class, () -> evaluar(1000, -1));
-        assertTrue(error.getMessage().contains("negativos"));
+    @Test
+    void rechazaCapacidadCeroONegativaConMensajeClaro() {
+        // Entrada: capacidad 0 y -100. Esperado: IllegalArgumentException. Riesgo: aceptar capacidades inválidas.
+        var errorCero = assertThrows(
+            IllegalArgumentException.class,
+            () -> evaluador.puedeDespegar(new Mision("Cero", 0, List.of(100))));
+        assertTrue(errorCero.getMessage().contains("capacidad"));
+
+        var errorNegativa = assertThrows(
+            IllegalArgumentException.class,
+            () -> evaluador.puedeDespegar(new Mision("Negativa", -100, List.of(100))));
+        assertTrue(errorNegativa.getMessage().contains("capacidad"));
     }
 
-    // Entrada: 1000 kg con 1200 y -300 (suma 900). Esperado: IllegalArgumentException.
-    // Riesgo: validar solo el total y aceptar una carga que en realidad pesa 1200 kg.
-    @Test void pesoNegativoNoCompensaSobrepeso() {
-        assertThrows(IllegalArgumentException.class, () -> evaluar(1000, 1200, -300));
+    @Test
+    void rechazaPesosNegativosConMensajeClaro() {
+        // Entrada: cargas [400, -1] y [1500, -1] con capacidad 1000. Esperado: IllegalArgumentException.
+        // Riesgo: restar peso del total o cortar antes de validar toda la lista.
+        var errorSimple = assertThrows(
+            IllegalArgumentException.class,
+            () -> evaluador.puedeDespegar(new Mision("Negativo", 1000, List.of(400, -1))));
+        assertTrue(errorSimple.getMessage().contains("negativos"));
+
+        var errorTrasExceso = assertThrows(
+            IllegalArgumentException.class,
+            () -> evaluador.puedeDespegar(new Mision("ExcesoYNegativo", 1000, List.of(1500, -1))));
+        assertTrue(errorTrasExceso.getMessage().contains("negativos"));
     }
 
-    // Entrada: capacidad 0 y capacidad -5. Esperado: IllegalArgumentException en ambos casos.
-    // Riesgo: aceptar una nave sin capacidad, o confundir capacidad 0 con "todo vacío está bien".
-    @Test void rechazaCapacidadCeroONegativa() {
-        var error = assertThrows(IllegalArgumentException.class, () -> evaluar(0));
-        assertTrue(error.getMessage().contains("capacidad"));
-        assertThrows(IllegalArgumentException.class, () -> evaluar(-5, 10));
-    }
-
-    // Entrada: 1000 kg sin cargas. Esperado: aprobada (peso total 0).
-    // Riesgo: fallar o rechazar cuando la lista está vacía.
-    @Test void apruebaListaVacia() {
-        assertTrue(evaluar(1000));
-    }
-
-    // Entrada: capacidad Integer.MAX_VALUE con tres pesos de Integer.MAX_VALUE. Esperado: rechazada.
-    // Riesgo: con int la suma se desborda a un número pequeño o negativo y la nave "cabe".
-    @Test void sumaDePesosGrandesNoSeDesborda() {
-        int max = Integer.MAX_VALUE;
-        assertFalse(evaluar(max, max, max, max));
-        // Y si la suma grande sí cabe exactamente, se acepta.
-        assertTrue(evaluar(max, max - 1, 1));
-    }
-
-    // Entrada: misión nula. Esperado: IllegalArgumentException.
-    // Riesgo: un NullPointerException sin mensaje claro para el operador.
-    @Test void rechazaMisionNula() {
+    @Test
+    void rechazaMisionNula() {
         assertThrows(IllegalArgumentException.class, () -> evaluador.puedeDespegar(null));
+    }
+
+    @Test
+    void noSeDesbordaAlSumarPesosEnterosGrandes() {
+        // Entrada: capacidad 1000 kg, cargas [Integer.MAX_VALUE, Integer.MAX_VALUE].
+        // Esperado: false. Riesgo: desbordamiento de int a número negativo que pasaría la comparación <= capacidad.
+        var mision = new Mision("PesosGrandes", 1000, List.of(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        assertFalse(evaluador.puedeDespegar(mision));
     }
 }
