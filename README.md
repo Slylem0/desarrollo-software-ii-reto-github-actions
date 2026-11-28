@@ -35,8 +35,8 @@ En Windows usen `gradlew.bat` en lugar de `./gradlew`.
 | Sobrepeso de 1 kg | `Aurora 1000 400 601` | `RECHAZADA` | `RECHAZADA: capacidad superada` | Consola, 2026-11-28 |
 | Peso negativo | `Aurora 1000 -1` | Mensaje de datos inválidos | `Datos inválidos: Los pesos de la carga no pueden ser negativos (recibido: -1 kg).` (código de salida 2) | Consola, 2026-11-28 |
 | Pruebas automatizadas | `./gradlew clean test` | Todo en verde | 16 pruebas, 0 fallos | `build/reports/tests/test/index.html` |
-| GitHub Actions | `push` / `pull_request` | Workflow verde y reporte como artefacto | _Pendiente: Kesrigo01_ | Pestaña Actions del repositorio |
-| Docker | `docker run --rm centro-misiones:1.0 Aurora 1000 400 600` | `APROBADA` / `RECHAZADA` | _Pendiente: Kesrigo01_ | Consola |
+| GitHub Actions | `push` a `equipo/mision` | Workflow verde y reporte como artefacto | Run `46167819474` sobre el commit `c5d7400`: todos los pasos en `success` (42 s); artefacto `reporte-pruebas` (15,5 KB) | Pestaña Actions del repositorio |
+| Docker | `docker run --rm centro-misiones:1.0 Aurora 1000 400 600` y `… 400 601` | `APROBADA` / `RECHAZADA` | `APROBADA` / `RECHAZADA: capacidad superada` (la imagen corre las pruebas al construirse) | Consola, 2026-11-28 |
 | API NASA real | `CentroControl --galeria` | JSON con resultados | JSON con 3 elementos de 5940 coincidencias, en 2,6 s | Ver [API NASA](#api-nasa-lo-que-observamos) |
 | API NASA sin red | `unshare -rn java … --galeria` | Mensaje de error, sin falso éxito | `No se pudo consultar la galería NASA.` (código de salida 3) | Consola, 2026-11-28 |
 | Galería simulada | `GaleriaNasaTest` | El cliente devuelve el cuerpo del servidor local | Prueba en verde | Reporte de pruebas |
