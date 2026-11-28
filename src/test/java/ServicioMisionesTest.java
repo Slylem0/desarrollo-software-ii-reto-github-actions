@@ -4,8 +4,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ServicioMisionesTest {
     @Test
@@ -68,6 +71,31 @@ class ServicioMisionesTest {
                 assertEquals("{\"mision\":\"A\\\"\\\\\\u000a&=/\",\"capacidadKg\":1,\"totalKg\":0,\"resultado\":\"APROBADA\"}",
                     respuesta.body());
             }
+        }
+    }
+
+    @Test
+    void saludDevuelveDownMientrasExisteElArchivoEnfermo(@TempDir Path carpeta) throws Exception {
+        // El archivo bandera simula un pod "enfermo" para la demo de caos en Kubernetes:
+        // mientras exista, /health responde 503 y la liveness probe termina reiniciando el pod.
+        Path bandera = carpeta.resolve("enfermo");
+        try (var servicio = new ServicioMisiones(0, bandera); var cliente = HttpClient.newHttpClient()) {
+            assertEquals(200, get(cliente, servicio, "/health").statusCode());
+
+            Files.createFile(bandera);
+            var enfermo = get(cliente, servicio, "/health");
+            assertEquals(503, enfermo.statusCode());
+            assertEquals("application/json", enfermo.headers().firstValue("Content-Type").orElseThrow());
+            assertTrue(enfermo.body().startsWith("{\"estado\":\"DOWN\","), enfermo.body());
+
+            // Al borrar la bandera el servicio se "cura" sin reiniciarse.
+            Files.delete(bandera);
+            var sano = get(cliente, servicio, "/health");
+            assertEquals(200, sano.statusCode());
+            assertTrue(sano.body().startsWith("{\"estado\":\"UP\","));
+
+            var metricas = get(cliente, servicio, "/metrics").body();
+            assertTrue(metricas.lines().anyMatch("http_solicitudes_total{ruta=\"/health\",codigo=\"503\"} 1"::equals));
         }
     }
 

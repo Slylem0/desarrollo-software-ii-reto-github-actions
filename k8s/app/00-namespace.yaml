@@ -1,0 +1,5 @@
+# Un namespace es una "carpeta" dentro del cluster. Todo lo de nuestra app vive en "mision".
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mision

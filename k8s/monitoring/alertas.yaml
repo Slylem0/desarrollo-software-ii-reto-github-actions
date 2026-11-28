@@ -1,0 +1,65 @@
+# PrometheusRule: nuestras alertas. Prometheus las evalúa cada 15 s.
+# Ciclo de una alerta: inactive -> pending (la condición se cumple, esperando "for")
+# -> firing (se cumplió durante todo el "for"; Alertmanager la recibe).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: centro-misiones
+  namespace: mision
+  labels: {app: centro-misiones}
+spec:
+  groups:
+    - name: centro-misiones
+      rules:
+        - alert: ServicioCaido
+          # Ningún pod del servicio responde a Prometheus (o no queda ninguno).
+          expr: |
+            (sum(up{namespace="mision", job="centro-misiones"}) or vector(0)) == 0
+          for: 30s
+          labels: {severity: critical}
+          annotations:
+            summary: "El Centro de misiones no responde"
+            description: "Ninguna réplica de centro-misiones contesta /metrics desde hace 30 s."
+
+        - alert: ReplicasIncompletas
+          # Hay menos réplicas listas que las que pide el Deployment.
+          expr: |
+            kube_deployment_status_replicas_ready{namespace="mision", deployment="centro-misiones"}
+              < kube_deployment_spec_replicas{namespace="mision", deployment="centro-misiones"}
+          for: 15s
+          labels: {severity: warning}
+          annotations:
+            summary: "Faltan réplicas listas de centro-misiones"
+            description: "Listas {{ $value }} de las deseadas. Kubernetes debería reponerlas solo."
+
+        - alert: PodReiniciando
+          # Algún contenedor de la app se reinició en los últimos 5 minutos
+          # (por ejemplo, porque falló la livenessProbe).
+          expr: |
+            sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace="mision", container="centro-misiones"}[5m])) > 0
+          for: 0s
+          labels: {severity: warning}
+          annotations:
+            summary: "El pod {{ $labels.pod }} se reinició"
+            description: "Kubernetes reinició el contenedor {{ $value | humanize }} vez/veces en 5 min. Revisa los logs y la liveness probe."
+
+        - alert: TasaInvalidasAlta
+          # Más del 25 % de las misiones del último minuto llegaron mal formadas.
+          expr: |
+            sum(rate(misiones_evaluadas_total{namespace="mision", resultado="invalida"}[1m]))
+              / sum(rate(misiones_evaluadas_total{namespace="mision"}[1m])) > 0.25
+          for: 30s
+          labels: {severity: warning}
+          annotations:
+            summary: "Muchas misiones inválidas"
+            description: "El {{ $value | humanizePercentage }} de las misiones del último minuto son inválidas."
+
+        - alert: LatenciaP95Alta
+          # El 5 % más lento de las evaluaciones tarda más de 50 ms.
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(mision_evaluacion_segundos_bucket{namespace="mision"}[2m]))) > 0.05
+          for: 1m
+          labels: {severity: warning}
+          annotations:
+            summary: "La evaluación de misiones está lenta"
+            description: "p95 = {{ $value | humanizeDuration }} (umbral: 50 ms)."

@@ -1,0 +1,54 @@
+# Generador de tráfico: un pod con curl que manda misiones sin parar
+# (aprobadas, rechazadas e inválidas) para que las gráficas tengan vida.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: generador-trafico
+  namespace: mision
+data:
+  generador.sh: |
+    #!/bin/sh
+    # Cada medio segundo una misión. De cada 10: 6 aprobadas, 3 rechazadas, 1 inválida.
+    URL="http://centro-misiones.mision.svc:8080/evaluar"
+    NOMBRES="Aurora Artemisa Kepler Hubble Vega Orion Lyra Apolo Juno Cassini"
+    i=0
+    while true; do
+      i=$((i + 1))
+      n=$(echo $NOMBRES | cut -d' ' -f$(( (i % 10) + 1 )))
+      case $((i % 10)) in
+        0|1|2|3|4|5) q="nombre=$n&capacidad=1000&cargas=$(( (i * 37) % 500 )),400" ;;
+        6|7|8)       q="nombre=$n&capacidad=800&cargas=500,$(( 301 + (i % 200) ))" ;;
+        *)           q="nombre=$n&capacidad=cero&cargas=100" ;;
+      esac
+      curl -s -o /dev/null --max-time 2 "$URL?$q" || echo "fallo la petición $i (curl salió con código $?: 7=rechazada, 28=timeout, 52/56=conexión cortada)"
+      sleep 0.5
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: generador-trafico
+  namespace: mision
+  labels: {app: generador-trafico}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: generador-trafico}
+  template:
+    metadata:
+      labels: {app: generador-trafico}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 100}
+      containers:
+        - name: curl
+          image: curlimages/curl:8.15.0
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/scripts/generador.sh"]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+      volumes:
+        - name: scripts
+          configMap: {name: generador-trafico}

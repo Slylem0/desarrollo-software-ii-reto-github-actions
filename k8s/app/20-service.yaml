@@ -1,0 +1,12 @@
+# Service: un nombre fijo (centro-misiones.mision) que reparte las peticiones
+# solo entre los pods que pasan la readinessProbe.
+apiVersion: v1
+kind: Service
+metadata:
+  name: centro-misiones
+  namespace: mision
+  labels: {app: centro-misiones}
+spec:
+  selector: {app: centro-misiones}
+  ports:
+    - {name: http, port: 8080, targetPort: http}

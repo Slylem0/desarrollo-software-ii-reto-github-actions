@@ -1,0 +1,16 @@
+# Cluster local "mision" con kind (Kubernetes in Docker).
+# Cada nodo es un contenedor Docker en tu computador:
+#   - 1 control-plane: el "cerebro" (API, scheduler, etcd). No corre nuestra app.
+#   - 2 workers: donde viven los pods. Tener DOS nos permite demostrar que
+#     el servicio sobrevive cuando drenamos (sacamos) uno de ellos.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: mision
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      rol: trabajo
+  - role: worker
+    labels:
+      rol: trabajo

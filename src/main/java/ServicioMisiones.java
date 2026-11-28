@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -18,8 +20,15 @@ final class ServicioMisiones implements AutoCloseable {
     private final ExecutorService executor;
     private final Metricas metricas = new Metricas();
     private final EvaluadorMision evaluador = new EvaluadorMision();
+    // Archivo "bandera" para la demo de caos en Kubernetes: si existe, el servicio se declara enfermo.
+    private final Path archivoEnfermo;
 
     ServicioMisiones(int puerto) throws IOException {
+        this(puerto, archivoEnfermoConfigurado());
+    }
+
+    ServicioMisiones(int puerto, Path archivoEnfermo) throws IOException {
+        this.archivoEnfermo = archivoEnfermo;
         servidor = HttpServer.create(new InetSocketAddress("0.0.0.0", puerto), 0);
         // Cada solicitud se atiende en su propio hilo virtual.
         executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -45,6 +54,12 @@ final class ServicioMisiones implements AutoCloseable {
     static int puertoConfigurado() {
         String puerto = System.getenv("PUERTO");
         return puerto == null || puerto.isEmpty() ? 8080 : Integer.parseInt(puerto);
+    }
+
+    /** Ruta de la bandera de enfermedad: variable ARCHIVO_ENFERMO o, si no está, /tmp/enfermo. */
+    static Path archivoEnfermoConfigurado() {
+        String ruta = System.getenv("ARCHIVO_ENFERMO");
+        return Path.of(ruta == null || ruta.isEmpty() ? "/tmp/enfermo" : ruta);
     }
 
     int puerto() {
@@ -75,9 +90,15 @@ final class ServicioMisiones implements AutoCloseable {
                 return;
             }
             switch (ruta) {
-                case "/health" -> responder(intercambio, ruta, 200, JSON, RegistroJson.objeto(
-                    "estado", "UP", "uptimeSegundos", metricas.uptimeSegundos(),
-                    "misionesEvaluadas", metricas.misionesEvaluadas()));
+                case "/health" -> {
+                    // Si alguien creó el archivo bandera (por ejemplo, con `kubectl exec ... touch`),
+                    // respondemos 503 con estado DOWN. La liveness probe de Kubernetes lo nota,
+                    // y tras varios fallos seguidos reinicia el contenedor: así se "cura" solo.
+                    boolean enfermo = Files.exists(archivoEnfermo);
+                    responder(intercambio, ruta, enfermo ? 503 : 200, JSON, RegistroJson.objeto(
+                        "estado", enfermo ? "DOWN" : "UP", "uptimeSegundos", metricas.uptimeSegundos(),
+                        "misionesEvaluadas", metricas.misionesEvaluadas()));
+                }
                 case "/evaluar" -> evaluar(intercambio);
                 case "/metrics" -> {
                     // Contamos esta consulta antes de generar la respuesta para incluirla en la lectura.

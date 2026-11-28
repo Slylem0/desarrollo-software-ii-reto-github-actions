@@ -1,0 +1,153 @@
+# Valores LIVIANOS para kube-prometheus-stack (Prometheus + Alertmanager + Grafana
+# + kube-state-metrics + node-exporter + Prometheus Operator) en un portátil.
+# Regla general: 1 réplica, sin disco persistente, retención corta, poca RAM.
+fullnameOverride: kps
+
+# --- Dónde corre la observabilidad ---
+# Todo el stack de monitoreo va al control-plane (con una "toleration" para su taint).
+# Así, cuando en la demo drenamos un worker, el observador NO cae junto con lo observado
+# (sin disco persistente, mover Prometheus borraría el historial de métricas).
+# (Se repite en prometheus, alertmanager, operator, kube-state-metrics y grafana.)
+
+# En kind, etcd / scheduler / controller-manager / kube-proxy escuchan solo en
+# 127.0.0.1 dentro del nodo: Prometheus no los alcanza y saldrían "DOWN" con
+# alertas falsas. Para la demo no los necesitamos.
+kubeEtcd: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeProxy: {enabled: false}
+defaultRules:
+  rules:
+    etcd: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeControllerManager: false
+    kubeProxy: false
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    # Que Prometheus recoja TODOS los ServiceMonitor y PrometheusRule del cluster,
+    # no solo los que tienen la etiqueta del release de Helm.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 700Mi}
+    nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+    tolerations:
+      - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+
+alertmanager:
+  alertmanagerSpec:
+    retention: 6h
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 64Mi}
+    nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+    tolerations:
+      - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+
+prometheusOperator:
+  resources:
+    requests: {cpu: 20m, memory: 48Mi}
+    limits: {memory: 128Mi}
+  nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+  tolerations:
+    - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+  admissionWebhooks:
+    patch:
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 96Mi}
+  nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+  tolerations:
+    - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 48Mi}
+
+grafana:
+  nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+  tolerations:
+    - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+  adminUser: admin
+  adminPassword: mision
+  # Tema oscuro por defecto, sin noticias ni chequeos de versión.
+  grafana.ini:
+    users:
+      default_theme: dark
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+    news:
+      news_feed_enabled: false
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}   # con 320Mi lo mataba el OOM al cargar los dashboards
+  # El "sidecar" vigila ConfigMaps con la etiqueta grafana_dashboard y los carga
+  # como dashboards automáticamente (así instalamos el nuestro).
+  sidecar:
+    # Los sidecars (Python) que cargan dashboards y datasources: con 96Mi los mataba el OOM.
+    resources:
+      requests: {cpu: 5m, memory: 48Mi}
+      limits: {memory: 256Mi}
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+  # Fuentes de datos extra: Loki (logs) y Tempo (trazas), enlazadas entre sí.
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring.svc:3100
+      jsonData:
+        maxLines: 500
+        # Enlaces "log -> traza": Grafana busca un patrón en cada línea de log y
+        # pone un botón que abre Tempo.
+        derivedFields:
+          # 1) Si el log trae un traceId (lo ideal), abre esa traza exacta.
+          - name: traceId
+            matcherType: regex
+            matcherRegex: '"(?:traceId|trace_id)":"([0-9a-f]{32})"'
+            datasourceUid: tempo
+            url: '$${__value.raw}'
+            urlDisplayLabel: Ver traza
+          # 2) Nuestros logs aún no traen traceId, pero sí el nombre de la misión:
+          #    buscamos en Tempo las peticiones /evaluar con ese nombre.
+          - name: mision
+            matcherType: regex
+            matcherRegex: '"mision":"([A-Za-z0-9_-]+)"'
+            datasourceUid: tempo
+            url: '{ resource.service.name = "centro-misiones" && span.url.query =~ "nombre=$${__value.raw}(&.*)?" }'
+            urlDisplayLabel: Ver trazas de esta misión
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc:3200
+      jsonData:
+        # Enlace "traza -> logs": desde un span, abre los logs de ESE pod en esa ventana de tiempo.
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: '-30s'
+          spanEndTimeShift: '30s'
+          filterByTraceID: false
+          filterBySpanID: false
+          customQuery: true
+          query: '{namespace="mision", pod="$${__span.tags["k8s.pod.name"]}"} | json'
+        nodeGraph: {enabled: true}

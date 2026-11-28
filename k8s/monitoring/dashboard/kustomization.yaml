@@ -1,0 +1,14 @@
+# Empaqueta el dashboard JSON como ConfigMap con la etiqueta grafana_dashboard.
+# El sidecar de Grafana ve la etiqueta y carga el dashboard solo (en ~10 s).
+#   kubectl apply -k k8s/monitoring/dashboard
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+configMapGenerator:
+  - name: dashboard-centro-misiones
+    files:
+      - centro-misiones.json
